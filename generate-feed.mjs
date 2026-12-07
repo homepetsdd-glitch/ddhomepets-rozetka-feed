@@ -9,6 +9,8 @@ const WHITELIST_GZIP_BASE64 = "H4sIAAAAAAAC/03dW5LrOJJF0f8cjRwvd8x/YgkSCq1b1mZ9S
 // Це дозволяє брати актуальні дані з пересозданих карток Prom,
 // але оновлювати вже існуючі картки Rozetka замість створення дублів.
 const OFFER_ID_REMAP = Object.freeze({
+  // Gray bed: preserve Prom card, create distinct Rozetka offer.
+  "3043633799": "RZ3043633799",
   "3161289396": "3139691328",
   "3162323140": "3139690393",
   "3162323141": "3139690843",
@@ -821,6 +823,10 @@ const collarPhotoChoices = await loadCollarPhotoChoices();
     const sourceId = getOfferId(offer);
     if (sourceId) sourceIds.add(sourceId);
     rawOffers.push({ offer, sourceId });
+  }
+
+  if (sourceIds.has("RZ3043633799")) {
+    throw new Error("Safety stop: gray bed target ID collides with source offer");
   }
 
   const kept = [];
