@@ -17,7 +17,18 @@ const COLLAR_WORDS = [
 ];
 
 function unwrap(value) {
-  return String(value || "").replace(/^<!\[CDATA\[/i, "").replace(/\]\]>$/i, "").trim();
+  const raw = String(value || "").trim();
+  // XML text encodes ampersands (e.g. Half&amp;Half), while the
+  // independent XML validator already receives decoded text.
+  if (/^<!\[CDATA\[/i.test(raw) && /\]\]>$/.test(raw)) {
+    return raw.slice(9, -3).trim();
+  }
+  const entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+  return raw.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (match, token) => {
+    if (token[0] !== "#") return entities[token];
+    const code = token.startsWith("#x") ? parseInt(token.slice(2), 16) : parseInt(token.slice(1), 10);
+    return Number.isInteger(code) && code > 0 && code <= 0x10FFFF && !(code >= 0xD800 && code <= 0xDFFF) ? String.fromCodePoint(code) : match;
+  }).trim();
 }
 
 function getTagValue(xml, tag) {
