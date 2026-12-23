@@ -8,6 +8,7 @@ const currentXml = fs.readFileSync("_site/feed.xml", "utf8");
 const readLines = (p) => new Set(fs.readFileSync(p, "utf8").split(/\r?\n/).map(x => x.trim()).filter(Boolean));
 const own = readLines("own-manual-collar-vendorcodes.txt");
 const excluded = readLines("excluded-offerids.txt");
+const deleted = new Set([...readLines("permanently-deleted-collar-vendorcodes.txt")].map(x=>x.toLowerCase()));
 const dropship = new Set(zlib.gunzipSync(Buffer.from(fs.readFileSync("collar-dropship-vendorcodes.gz.b64", "utf8").trim(), "base64")).toString("utf8").split(/\r?\n/).map(x=>x.trim()).filter(Boolean));
 function tag(xml, name) {
   const m = xml.match(new RegExp("<" + name + "\\b[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"));
@@ -17,7 +18,7 @@ function blocks(xml) { return xml.match(/<offer\b[\s\S]*?<\/offer>/gi) || []; }
 function offers(xml) {
   return (xml.match(/<offer\b[\s\S]*?<\/offer>/gi) || []).map(block => {
     const m = block.match(/<offer\b[^>]*\bid=(["'])([^"']+)\1/i);
-    return {id:m?.[2] || "", article:tag(block,"article") || tag(block,"vendorCode"), stock:Number(tag(block,"stock_quantity") || tag(block,"quantity_in_stock") || 0), available:/<offer\b[^>]*\bavailable=["']true["']/i.test(block)};
+    return {id:m?.[2] || "", article:tag(block,"article") || tag(block,"vendorCode") || tag(block,"code"), stock:Number(tag(block,"stock_quantity") || tag(block,"quantity_in_stock") || 0), available:/<offer\b[^>]*\bavailable=["']true["']/i.test(block)};
   }).filter(x=>x.id);
 }
 const current = offers(currentXml);
@@ -33,7 +34,7 @@ try {
     throw new Error("Incomplete feed: previous=" + previous.length + ", current=" + current.length);
   }
   report.previous_offers = previous.length;
-  const missingAll = previous.filter(x => !ids.has(x.id) && !excluded.has(x.id));
+  const missingAll = previous.filter(x => !ids.has(x.id) && !excluded.has(x.id) && !deleted.has(x.article.toLowerCase()));
   report.missing_total = missingAll.length;
   report.missing = missingAll.filter(x => x.article && dropship.has(x.article) && !own.has(x.article));
   report.missing_unexplained = missingAll.length - report.missing.length;
@@ -91,6 +92,9 @@ if (report.missing.length > 0) {
   fs.writeFileSync("_site/feed.xml", currentXml.replace(/<\/offers>/i, rescued.join("\n")+"\n</offers>"),"utf8");
   report.restored_as_unavailable=rescued.length;
   console.log("Restored missing Collar dropship offers with ZERO stock:",rescued.length);
+}
+for (const offer of offers(fs.readFileSync("_site/feed.xml","utf8"))) {
+  if (excluded.has(offer.id) || deleted.has(offer.article.toLowerCase())) throw new Error("Safety stop: blocked offer present after restoration: " + offer.id);
 }
 fs.writeFileSync(REPORT, JSON.stringify(report,null,2)+"\n","utf8");
 console.log("Missing Collar offers audited:",report.missing.length,"warnings:",report.warnings.join("; "));
