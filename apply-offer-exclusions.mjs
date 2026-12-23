@@ -3,6 +3,8 @@ import zlib from "node:zlib";
 
 const IDS_FILE = "excluded-offerids.txt";
 const OWN_MANUAL_CODES_FILE = "own-manual-collar-vendorcodes.txt";
+// Deleted store products: never publish even if a new offer ID appears upstream.
+const PERMANENTLY_DELETED_CODES = new Set(["26564","1781","1782","1783"]);
 const CHOICES_FILE = "collar-photo-choices.json";
 const FEED_FILE = "_site/feed.xml";
 const STATS_FILE = "_site/stats.json";
@@ -34,6 +36,7 @@ const dropshipCodes=loadDropshipCodes();
 const collarStock=await getCollarStock();
 let xml=fs.readFileSync(FEED_FILE,"utf8");let removed=0;
 for(const id of excluded){for(const pattern of [new RegExp(`<offer\\b[^>]*\\bid=["']${id}["'][\\s\\S]*?<\\/offer>\\s*`,`g`),new RegExp(`<offer\\b[^>]*\\bofferid=["']${id}["'][\\s\\S]*?<\\/offer>\\s*`,`g`)])xml=xml.replace(pattern,()=>{removed+=1;return "";});}
+xml=xml.replace(/<offer\b[\s\S]*?<\/offer>/gi,offer=>{if(PERMANENTLY_DELETED_CODES.has(getArticle(offer))){removed+=1;return "";}return offer;});
 let ownManualProtected=0;
 for(const offer of xml.match(/<offer\b[\s\S]*?<\/offer>/gi)||[]){const article=getArticle(offer);if(article&&ownManualCodes.has(article))ownManualProtected+=1;}
 let matched=0,available=0,unavailable=0,ownSkipped=0,noArticleSkipped=0,quantityChanged=0,oneQtyDisabled=0;
@@ -41,4 +44,5 @@ xml=xml.replace(/<offer\b[\s\S]*?<\/offer>/gi,offer=>{const id=getOfferId(offer)
 fs.writeFileSync(FEED_FILE,xml,"utf8");
 if(fs.existsSync(STATS_FILE)){const stats=JSON.parse(fs.readFileSync(STATS_FILE,"utf8"));const before=Number(stats.collar_photo_choices_applied||0);stats.collar_photo_choices_applied=before;stats.own_manual_collar_list=ownManualCodes.size;stats.own_manual_collar_protected=ownManualProtected;stats.collar_dropship_qty_le4_disabled=oneQtyDisabled;fs.writeFileSync(STATS_FILE,JSON.stringify(stats,null,2)+"\n","utf8");}
 for(const id of excluded){if(xml.includes(`id=\"${id}\"`)||xml.includes(`id='${id}'`)||xml.includes(`offerid=\"${id}\"`)||xml.includes(`offerid='${id}'`))throw new Error(`Safety stop: excluded OFFERID ${id} is still present in feed`);}
+for(const offer of xml.match(/<offer\b[\s\S]*?<\/offer>/gi)||[]){if(PERMANENTLY_DELETED_CODES.has(getArticle(offer)))throw new Error(`Safety stop: deleted article ${getArticle(offer)} is still present in feed`);}
 console.log(`Excluded OFFERIDs: ${[...excluded].join(", ")}`);console.log(`Removed offer blocks: ${removed}`);console.log(`Own-stock Collar: list=${ownManualCodes.size}, protected_in_rozetka_feed=${ownManualProtected}`);console.log(`Collar dropship sync: allowlist=${dropshipCodes.size}, matched=${matched}, available=${available}, unavailable=${unavailable}, qty_le4_disabled=${oneQtyDisabled}, quantity_changed=${quantityChanged}, own_skipped=${ownSkipped}, no_article_skipped=${noArticleSkipped}`);
