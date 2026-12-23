@@ -3,6 +3,8 @@ import json
 import math
 import os
 import sys
+import re
+import unicodedata
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -85,6 +87,30 @@ def load_collar_articles():
 
 COLLAR_ARTICLES = load_collar_articles()
 
+with open("rozetka-no-markup-rules.json", encoding="utf-8") as f:
+    PRICE_RULES = json.load(f)
+
+def normalize_brand(value):
+    value = unicodedata.normalize("NFKC", str(value or "").strip().lower())
+    return re.sub(r"\s+", " ", re.sub("[’‘ʼ`]", "'", value))
+
+NO_MARKUP_IDS = set(PRICE_RULES["source_offer_ids"])
+NO_MARKUP_BRANDS = {normalize_brand(x) for x in PRICE_RULES["brands"]}
+NO_MARKUP_ARTICLES = {normalize_brand(x) for x in PRICE_RULES["article_exceptions"]}
+NO_MARKUP_NAME_PARTS = [normalize_brand(x) for x in PRICE_RULES["name_fragments"]]
+
+def is_no_markup(source_offer, final_offer):
+    article = normalize_brand(text(source_offer, "article") or text(source_offer, "vendorCode"))
+    vendor = normalize_brand(text(source_offer, "vendor"))
+    name = normalize_brand(text(source_offer, "name_ua") or text(source_offer, "name"))
+    source_id = str(source_offer.get("id") or "").strip()
+    final_id = str(final_offer.get("id") or "").strip() if final_offer is not None else ""
+    return (source_id in NO_MARKUP_IDS or final_id in NO_MARKUP_IDS
+            or is_collar_family(source_offer) or is_own_manual_collar(source_offer, final_offer)
+            or vendor in NO_MARKUP_BRANDS or article in NO_MARKUP_ARTICLES
+            or any(part in name for part in NO_MARKUP_NAME_PARTS))
+
+
 def load_own_manual_collar_articles():
     path = "own-manual-collar-vendorcodes.txt"
     if not os.path.exists(path):
@@ -132,14 +158,14 @@ def expected_rozetka_price(source_offer, final_offer=None):
     base, promo = regular_source_price(source_offer)
     if base is None:
         return None, promo
-    if is_collar_family(source_offer) and not is_own_manual_collar(source_offer, final_offer):
+    if is_no_markup(source_offer, final_offer):
         return float(base), promo
     if base <= 500:
-        pct = 0.15
-    elif base < 1000:
-        pct = 0.10
-    else:
+        pct = 0.07
+    elif base <= 1500:
         pct = 0.05
+    else:
+        pct = 0.03
     return float(js_round_positive(base * (1 + pct))), promo
 
 
@@ -230,13 +256,13 @@ for offer in feed_offers:
     checked += 1
     if promo:
         promo_checked += 1
-    if is_collar_family(source_offer) and not is_own_manual_collar(source_offer, offer):
+    if is_no_markup(source_offer, offer):
         collar_checked += 1
     else:
         markup_checked += 1
 
     if abs(actual - expected) > 0.01:
-        family = "COLLAR/no markup" if (is_collar_family(source_offer) and not is_own_manual_collar(source_offer, offer)) else "markup rule"
+        family = "approved no markup" if (is_no_markup(source_offer, offer)) else "markup rule"
         base, _ = regular_source_price(source_offer)
         errors.append(
             f"{oid}: WRONG PRICE — expected {expected:g} from regular Prom price {base:g} by {family}, got {actual:g}"
@@ -263,8 +289,8 @@ print(
     "Price guard OK: "
     f"{checked} offers checked; "
     f"{promo_checked} source promo offers verified from regular pre-discount price; "
-    f"{collar_checked} COLLAR-family prices confirmed without markup; "
-    f"{markup_checked} non-COLLAR prices confirmed by 15%/10%/5% rules; "
+    f"{collar_checked} approved prices confirmed without markup; "
+    f"{markup_checked} remaining prices confirmed by 7%/5%/3% rules; "
     f"matches id/url/article={matched_by_id}/{matched_by_url}/{matched_by_article}; "
     f"{skipped_missing} source-missing offers skipped."
 )
