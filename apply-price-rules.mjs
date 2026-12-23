@@ -94,6 +94,22 @@ function loadCollarArticles() {
 }
 
 const COLLAR_ARTICLES = loadCollarArticles();
+const PRICE_RULES = JSON.parse(readFileSync("rozetka-no-markup-rules.json", "utf8"));
+const normalizeBrand = v => normalizeKey(v).normalize("NFKC").replace(/[’‘ʼ`]/g, "'").replace(/\s+/g, " ");
+const NO_MARKUP_IDS = new Set(PRICE_RULES.source_offer_ids);
+const NO_MARKUP_BRANDS = new Set(PRICE_RULES.brands.map(normalizeBrand));
+const NO_MARKUP_ARTICLES = new Set(PRICE_RULES.article_exceptions.map(normalizeBrand));
+const NO_MARKUP_NAME_PARTS = PRICE_RULES.name_fragments.map(normalizeBrand);
+
+function isNoMarkup(sourceOffer, finalOffer) {
+  const article = normalizeBrand(getTagValue(sourceOffer,"article") || getTagValue(sourceOffer,"vendorCode"));
+  const vendor = normalizeBrand(getTagValue(sourceOffer,"vendor"));
+  const name = normalizeBrand(getTagValue(sourceOffer,"name_ua") || getTagValue(sourceOffer,"name"));
+  return NO_MARKUP_IDS.has(getOfferId(sourceOffer)) || NO_MARKUP_IDS.has(getOfferId(finalOffer))
+    || isCollarFamily(sourceOffer) || isOwnManualCollar(sourceOffer, finalOffer)
+    || NO_MARKUP_BRANDS.has(vendor) || NO_MARKUP_ARTICLES.has(article)
+    || NO_MARKUP_NAME_PARTS.some(part => name.includes(part));
+}
 
 function loadOwnManualCollarArticles() {
   const out = new Set();
@@ -182,6 +198,7 @@ const stats = {
   unmatched: 0,
   invalid_source_price: 0,
   promo_source_detected: 0,
+  no_markup: 0,
   collar_no_markup: 0,
   non_collar_marked_up: 0,
   own_manual_collar_marked_up: 0,
@@ -206,11 +223,12 @@ const correctedXml = finalXml.replace(/<offer\b[\s\S]*?<\/offer>/gi, (finalOffer
   if (promoDetected) stats.promo_source_detected++;
 
   let targetPrice;
-  if (isCollarFamily(found.offer) && !isOwnManualCollar(found.offer, finalOffer)) {
+  if (isNoMarkup(found.offer, finalOffer)) {
     targetPrice = String(base);
-    stats.collar_no_markup++;
+    stats.no_markup++;
+    if (isCollarFamily(found.offer)) stats.collar_no_markup++;
   } else {
-    const pct = base <= 500 ? 0.15 : base < 1000 ? 0.10 : 0.05;
+    const pct = base <= 500 ? 0.07 : base <= 1500 ? 0.05 : 0.03;
     targetPrice = String(Math.round(base * (1 + pct)));
     stats.non_collar_marked_up++;
     if (isOwnManualCollar(found.offer, finalOffer)) stats.own_manual_collar_marked_up++;
