@@ -205,7 +205,7 @@ if ((source.match(/const removeOriginalFirst =/g) || []).length !== 1 || !source
 }
 source = source.replace(
   removeOriginalFirstMarker,
-  `  const removeOriginalFirst =\n    (isPhotoFixTarget || String(collarPhotoChoice.review || "").toLowerCase() === "problem") &&\n    Number(collarPhotoChoice.main_photo || 0) !== 1;`
+  `  const removeOriginalFirst =\n    (isPhotoFixTarget || String(collarPhotoChoice.review || "").toLowerCase() === "problem") &&\n    collarPhotoChoice.source_first_already_removed !== true &&\n    Number(collarPhotoChoice.main_photo || 0) !== 1;`
 );
 
 fs.writeFileSync(TEMP_FILE, source, "utf8");

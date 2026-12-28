@@ -25,9 +25,10 @@
     "review": "problem"
   },
   "3165828759": {
-    "main_photo": 3,
+    "main_photo": 1,
     "end_photo": null,
-    "review": "problem"
+    "review": "problem",
+    "source_first_already_removed": true
   },
   "3165828773": {
     "main_photo": 2,
@@ -135,9 +136,10 @@
     "review": "problem"
   },
   "3165828769": {
-    "main_photo": 3,
+    "main_photo": 1,
     "end_photo": null,
-    "review": "problem"
+    "review": "problem",
+    "source_first_already_removed": true
   },
   "3183073327": {
     "main_photo": 2,
