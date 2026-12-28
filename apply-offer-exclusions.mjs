@@ -34,6 +34,14 @@ const ownManualCodes=loadOwnManualCodes();
 const savedChoices=fs.existsSync(CHOICES_FILE)?JSON.parse(fs.readFileSync(CHOICES_FILE,"utf8")):{};
 const dropshipCodes=loadDropshipCodes();
 const collarStock=await getCollarStock();
+ // Export the verified live stock for the one known missing Prom card.
+ // Never use the historical snapshot to reactivate a carried-over offer.
+ fs.writeFileSync("_site/.rozetka-3539-live-stock.json", JSON.stringify({
+   id: "3175112961",
+   article: "3539",
+   quantity: String(process.env.COLLAR_SOURCE_URL || "").trim() && dropshipCodes.has("3539") && !ownManualCodes.has("3539") && !PERMANENTLY_DELETED_CODES.has("3539")
+     ? normalizeDropshipQty(collarStock.get("3539")) : 0
+ }), "utf8");
 let xml=fs.readFileSync(FEED_FILE,"utf8");let removed=0;
 for(const id of excluded){for(const pattern of [new RegExp(`<offer\\b[^>]*\\bid=["']${id}["'][\\s\\S]*?<\\/offer>\\s*`,`g`),new RegExp(`<offer\\b[^>]*\\bofferid=["']${id}["'][\\s\\S]*?<\\/offer>\\s*`,`g`)])xml=xml.replace(pattern,()=>{removed+=1;return "";});}
 xml=xml.replace(/<offer\b[\s\S]*?<\/offer>/gi,offer=>{if(PERMANENTLY_DELETED_CODES.has(getArticle(offer).toLowerCase())){removed+=1;return "";}return offer;});

@@ -1,4 +1,4 @@
-// Preserve vanished Collar dropship offers as unavailable with zero stock.
+// Preserve vanished Collar dropship offers as unavailable with zero stock, except the explicitly verified live-stock recovery for article 3539.
 // Never changes prices or photos; own/manual articles remain protected.
 import fs from "node:fs";
 import zlib from "node:zlib";
@@ -22,6 +22,15 @@ function offers(xml) {
   }).filter(x=>x.id);
 }
 const current = offers(currentXml);
+const liveRecoveryFile = "_site/.rozetka-3539-live-stock.json";
+let liveRecovery = null;
+if (fs.existsSync(liveRecoveryFile)) {
+  liveRecovery = JSON.parse(fs.readFileSync(liveRecoveryFile, "utf8"));
+  fs.unlinkSync(liveRecoveryFile);
+}
+const recoveryQty = liveRecovery?.id === "3175112961" && liveRecovery?.article === "3539" &&
+  Number.isSafeInteger(liveRecovery.quantity) && liveRecovery.quantity > 4 &&
+  !current.some(x => x.article === "3539") ? liveRecovery.quantity : 0;
 const ids = new Set(current.map(x=>x.id));
 let report = {mode:"zero_stock_carryover", generated_at:new Date().toISOString(), reference:PREVIOUS_URL, current_offers:current.length, warnings:[], missing:[]};
 try {
@@ -81,17 +90,22 @@ if (report.missing.length > 0) {
     const id=(block.match(/<offer\b[^>]*\bid=["']([^"']+)["']/i)||[])[1];
     return id && missingIds.has(id);
   }).map(block => {
-    let x=block.replace(/(<offer\b[^>]*\bavailable\s*=\s*)["'][^"']*["']/i,'$1"false"');
-    if(!/<offer\b[^>]*\bavailable\s*=/i.test(x)) x=x.replace(/<offer\b/,'<offer available="false"');
-    if(/<stock_quantity\b[^>]*>[\s\S]*?<\/stock_quantity>/i.test(x)) x=x.replace(/<stock_quantity\b[^>]*>[\s\S]*?<\/stock_quantity>/i,'<stock_quantity>0</stock_quantity>');
-    else x=x.replace(/<\/offer>/i,'<stock_quantity>0</stock_quantity></offer>');
+    const recoveryId = (block.match(/<offer\b[^>]*\bid=(["'])([^"']+)\1/i)||[])[2];
+    const article = tag(block,"article") || tag(block,"vendorCode") || tag(block,"code");
+    const qty = recoveryId === "3175112961" && article === "3539" ? recoveryQty : 0;
+    const flag = qty > 0 ? "true" : "false";
+    if (qty > 0) report.live_recovered = {id: recoveryId, article, stock: qty};
+    let x=block.replace(/(<offer\b[^>]*\bavailable\s*=\s*)["'][^"']*["']/i, '$1"'+flag+'"');
+    if(!/<offer\b[^>]*\bavailable\s*=/i.test(x)) x=x.replace(/<offer\b/,'<offer available="'+flag+'"');
+    if(/<stock_quantity\b[^>]*>[\s\S]*?<\/stock_quantity>/i.test(x)) x=x.replace(/<stock_quantity\b[^>]*>[\s\S]*?<\/stock_quantity>/i,'<stock_quantity>'+qty+'</stock_quantity>');
+    else x=x.replace(/<\/offer>/i,'<stock_quantity>'+qty+'</stock_quantity></offer>');
     return x;
   });
   if(rescued.length!==missingIds.size) throw new Error("Missing offer restoration incomplete");
   if(!/<\/offers>/i.test(currentXml)) throw new Error("Cannot find closing offers tag");
   fs.writeFileSync("_site/feed.xml", currentXml.replace(/<\/offers>/i, rescued.join("\n")+"\n</offers>"),"utf8");
-  report.restored_as_unavailable=rescued.length;
-  console.log("Restored missing Collar dropship offers with ZERO stock:",rescued.length);
+  report.restored_as_unavailable=rescued.length-(report.live_recovered ? 1 : 0);
+  console.log("Restored missing Collar dropship offers with ZERO stock:",report.restored_as_unavailable,"live recovery:",JSON.stringify(report.live_recovered || null));
 }
 for (const offer of offers(fs.readFileSync("_site/feed.xml","utf8"))) {
   if (excluded.has(offer.id) || deleted.has(offer.article.toLowerCase())) throw new Error("Safety stop: blocked offer present after restoration: " + offer.id);
